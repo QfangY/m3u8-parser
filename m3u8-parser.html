@@ -1,0 +1,1309 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>M3U8 视频解析器</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            color: #fff;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 2rem;
+            background: linear-gradient(90deg, #00d4ff, #7b2cbf);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .input-section {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 24px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .input-row {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .input-row input {
+            flex: 1;
+            min-width: 300px;
+            padding: 14px 18px;
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            color: #fff;
+            font-size: 15px;
+            transition: all 0.3s ease;
+        }
+
+        .input-row input:focus {
+            outline: none;
+            border-color: #00d4ff;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .input-row input::placeholder {
+            color: rgba(255, 255, 255, 0.4);
+        }
+
+        .btn {
+            padding: 14px 28px;
+            border: none;
+            border-radius: 10px;
+            font-size: 15px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #00d4ff, #0077b6);
+            color: #fff;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0, 212, 255, 0.4);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .btn-danger {
+            background: linear-gradient(135deg, #ff6b6b, #ee5a5a);
+            color: #fff;
+        }
+
+        .btn-danger:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(255, 107, 107, 0.4);
+        }
+
+        .btn-success {
+            background: linear-gradient(135deg, #00d9a5, #00b377);
+            color: #fff;
+        }
+
+        .btn-success:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0, 217, 165, 0.4);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+
+        .controls {
+            display: flex;
+            gap: 12px;
+            margin-top: 16px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .controls .info {
+            margin-left: auto;
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 14px;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 40px;
+        }
+
+        .loading.active {
+            display: block;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            border-top-color: #00d4ff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 16px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .video-grid {
+            display: block;
+            margin-top: 24px;
+            min-height: 200px;
+        }
+
+        .video-card {
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
+            overflow: hidden;
+            border: 2px solid transparent;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+
+        /* 响应式 - 只在 block-grid 内部生效 */
+        @media (max-width: 1600px) {
+            .block-grid { grid-template-columns: repeat(8, 1fr) !important; }
+        }
+        @media (max-width: 1200px) {
+            .block-grid { grid-template-columns: repeat(6, 1fr) !important; }
+        }
+        @media (max-width: 900px) {
+            .block-grid { grid-template-columns: repeat(5, 1fr) !important; }
+        }
+        @media (max-width: 600px) {
+            .block-grid { grid-template-columns: repeat(3, 1fr) !important; }
+        }
+
+        .video-card:hover {
+            border-color: rgba(0, 212, 255, 0.5);
+            transform: translateY(-4px);
+        }
+
+        .video-card.selected {
+            border-color: #00d4ff;
+            background: rgba(0, 212, 255, 0.1);
+        }
+
+        .video-thumbnail {
+            position: relative;
+            cursor: pointer;
+            background: linear-gradient(135deg, #2d2d44 0%, #1a1a2e 100%);
+            overflow: hidden;
+            height: 100px;
+        }
+
+        .video-thumbnail video {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 0;
+            display: block;
+        }
+
+        .video-thumbnail .seq-number {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex !important;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            font-weight: bold;
+            color: rgba(255, 255, 255, 0.3);
+            background: linear-gradient(135deg, #2d2d44 0%, #1a1a2e 100%);
+            border: 1px dashed rgba(255, 255, 255, 0.1);
+            z-index: 1;
+        }
+
+        .video-thumbnail.video-playing .seq-number {
+            display: none !important;
+        }
+
+        .preview-hint {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: rgba(0, 0, 0, 0.6);
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 11px;
+            text-align: center;
+            padding: 3px 0;
+            opacity: 0;
+            transition: opacity 0.2s ease;
+            z-index: 4;
+        }
+
+        .video-thumbnail:hover .preview-hint {
+            opacity: 1;
+        }
+
+        .video-thumbnail:hover {
+            box-shadow: inset 0 0 0 2px rgba(0, 212, 255, 0.6);
+        }
+
+
+
+        .duration-badge {
+            position: absolute;
+            bottom: 8px;
+            right: 8px;
+            background: rgba(0, 0, 0, 0.7);
+            color: #fff;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            z-index: 3;
+        }
+
+        .video-card .video-name {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .video-info {
+            padding: 12px;
+        }
+
+        .video-name {
+            font-size: 13px;
+            color: rgba(255, 255, 255, 0.8);
+            word-break: break-all;
+        }
+
+        .video-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 8px;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.5);
+        }
+
+        .checkbox-wrapper {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 10;
+        }
+
+        .checkbox-wrapper input[type="checkbox"] {
+            width: 22px;
+            height: 22px;
+            cursor: pointer;
+            accent-color: #00d4ff;
+        }
+
+        .select-all-wrapper {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+        }
+
+        .select-all-wrapper input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+            accent-color: #00d4ff;
+        }
+
+        .progress-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+
+        .progress-overlay.active {
+            display: flex;
+        }
+
+        .progress-box {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            padding: 40px;
+            text-align: center;
+            max-width: 500px;
+            width: 90%;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .progress-title {
+            font-size: 1.5rem;
+            margin-bottom: 20px;
+        }
+
+        .progress-bar-container {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            height: 20px;
+            overflow: hidden;
+            margin-bottom: 16px;
+        }
+
+        .progress-bar {
+            height: 100%;
+            background: linear-gradient(90deg, #00d4ff, #00d9a5);
+            border-radius: 10px;
+            transition: width 0.3s ease;
+            width: 0%;
+        }
+
+        .progress-text {
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 14px;
+        }
+
+        .progress-detail {
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 12px;
+            margin-top: 8px;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal.active {
+            display: flex;
+        }
+
+        .modal-content {
+            background: #1a1a2e;
+            border-radius: 16px;
+            max-width: 900px;
+            width: 95%;
+            max-height: 90vh;
+            overflow: auto;
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .modal-header h3 {
+            margin: 0;
+        }
+
+        .modal-close {
+            background: none;
+            border: none;
+            color: #fff;
+            font-size: 28px;
+            cursor: pointer;
+            padding: 0;
+            line-height: 1;
+        }
+
+        .modal-body {
+            padding: 20px;
+        }
+
+        .modal-body video {
+            width: 100%;
+            max-height: 70vh;
+            border-radius: 8px;
+        }
+
+        .error-msg {
+            background: rgba(255, 107, 107, 0.2);
+            border: 1px solid rgba(255, 107, 107, 0.4);
+            border-radius: 10px;
+            padding: 16px;
+            margin-top: 16px;
+            color: #ff6b6b;
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: rgba(0, 217, 165, 0.9);
+            color: #fff;
+            padding: 14px 28px;
+            border-radius: 10px;
+            font-weight: 500;
+            z-index: 2000;
+            transition: transform 0.3s ease;
+        }
+
+        .toast.show {
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .toast.error {
+            background: rgba(255, 107, 107, 0.9);
+        }
+
+        .tips {
+            background: rgba(255, 193, 7, 0.1);
+            border: 1px solid rgba(255, 193, 7, 0.3);
+            border-radius: 10px;
+            padding: 12px 16px;
+            margin-top: 16px;
+            font-size: 13px;
+            color: #ffc107;
+        }
+
+        .tips strong {
+            color: #ffca28;
+        }
+
+        /* 每个区块容器 - 块级布局 */
+        .video-block {
+            display: block;
+            width: 100%;
+            margin-bottom: 24px;
+        }
+
+        /* 横向分界线 - 居中显示勾选框 */
+        .video-separator {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            margin-bottom: 16px;
+            padding: 12px 0;
+        }
+
+        /* 左右横线 */
+        .video-separator::before,
+        .video-separator::after {
+            content: '';
+            flex: 1;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, rgba(0, 212, 255, 0.5), transparent);
+            border-top: 1px dashed rgba(0, 212, 255, 0.6);
+        }
+
+        .video-separator::before {
+            margin-right: 20px;
+        }
+
+        .video-separator::after {
+            margin-left: 20px;
+        }
+
+        .video-separator label {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.8);
+            background: rgba(0, 212, 255, 0.15);
+            padding: 10px 24px;
+            border-radius: 25px;
+            border: 2px solid rgba(0, 212, 255, 0.4);
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+
+        .video-separator label:hover {
+            background: rgba(0, 212, 255, 0.25);
+            border-color: rgba(0, 212, 255, 0.6);
+        }
+
+        .video-separator label input[type="checkbox"] {
+            width: 22px;
+            height: 22px;
+            accent-color: #00d4ff;
+            cursor: pointer;
+        }
+
+        .video-separator label.active {
+            background: rgba(0, 212, 255, 0.35);
+            border-color: #00d4ff;
+            color: #00d4ff;
+            box-shadow: 0 0 15px rgba(0, 212, 255, 0.3);
+        }
+
+        .video-separator .separator-title {
+            font-size: 13px;
+            color: rgba(255, 255, 255, 0.5);
+            margin-left: 16px;
+        }
+
+        /* 区块内的视频网格 - 强制10列 */
+        .block-grid {
+            display: grid !important;
+            grid-template-columns: repeat(10, 1fr) !important;
+            gap: 12px;
+            width: 100%;
+        }
+
+        /* 视频卡片 */
+        .video-card {
+            width: 100%;
+        }
+
+        @media (max-width: 1600px) {
+            .block-grid { grid-template-columns: repeat(8, 1fr); }
+        }
+        @media (max-width: 1200px) {
+            .block-grid { grid-template-columns: repeat(6, 1fr); }
+        }
+        @media (max-width: 900px) {
+            .block-grid { grid-template-columns: repeat(5, 1fr); }
+        }
+        @media (max-width: 600px) {
+            .block-grid { grid-template-columns: repeat(3, 1fr); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎬 M3U8 视频解析器</h1>
+
+        <div class="input-section">
+            <div class="input-row">
+                <input type="text" id="m3u8Url" placeholder="请输入 M3U8 链接地址..." />
+                <button class="btn btn-primary" id="parseBtn" onclick="parseM3U8()">
+                    <span>📥</span> 解析
+                </button>
+            </div>
+            <div class="controls">
+                <button class="btn btn-secondary" id="selectAllBtn" onclick="toggleSelectAll()" disabled>
+                    ☑️ 全选/取消全选
+                </button>
+                <button class="btn btn-success" id="downloadBtn" onclick="downloadSelected()" disabled>
+                    <span>⬇️</span> 下载选中片段
+                </button>
+                <label class="select-all-wrapper">
+                    <input type="checkbox" id="selectAllCheckbox" onchange="toggleSelectAll()" disabled>
+                    <span>全选</span>
+                </label>
+                <span class="info" id="statusInfo">等待解析...</span>
+            </div>
+            <div class="tips">
+                <strong>💡 提示：</strong>部分m3u8链接可能存在跨域限制，导致无法直接播放或下载。如遇此情况，可尝试使用代理服务。
+            </div>
+            <div class="error-msg" id="errorMsg" style="display: none;"></div>
+        </div>
+
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <p>正在解析 M3U8 文件...</p>
+        </div>
+
+        <div class="video-grid" id="videoGrid"></div>
+    </div>
+
+    <!-- 视频预览弹窗 -->
+    <div class="modal" id="videoModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>视频预览</h3>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+            <div class="modal-body">
+                <video id="previewVideo" controls autoplay></video>
+            </div>
+        </div>
+    </div>
+
+    <!-- 进度弹窗 -->
+    <div class="progress-overlay" id="progressOverlay">
+        <div class="progress-box">
+            <h2 class="progress-title">📦 正在下载视频...</h2>
+            <div class="progress-bar-container">
+                <div class="progress-bar" id="progressBar"></div>
+            </div>
+            <p class="progress-text" id="progressText">准备中...</p>
+            <p class="progress-detail" id="progressDetail"></p>
+        </div>
+    </div>
+
+    <!-- Toast 提示 -->
+    <div class="toast" id="toast"></div>
+
+    <!-- HLS.js 用于播放 TS 视频 -->
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+
+    <script>
+        let segments = [];
+        let baseUrl = '';
+        let isAllSelected = false;
+        let hlsInstance = null;
+        let blocks = []; // 存储区块信息
+        let cardsPerBlock = 30; // 每3排 * 每排10个 = 30个
+        let visibilityObserver = null;
+
+        // 显示提示
+        function showToast(message, isError = false) {
+            const toast = document.getElementById('toast');
+            toast.textContent = message;
+            toast.className = 'toast' + (isError ? ' error' : '');
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 3000);
+        }
+
+        // 显示错误
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMsg');
+            errorDiv.textContent = message;
+            errorDiv.style.display = 'block';
+        }
+
+        // 隐藏错误
+        function hideError() {
+            document.getElementById('errorMsg').style.display = 'none';
+        }
+
+        // 解析 M3U8
+        async function parseM3U8() {
+            const url = document.getElementById('m3u8Url').value.trim();
+            if (!url) {
+                showError('请输入 M3U8 链接地址');
+                return;
+            }
+
+            hideError();
+            document.getElementById('loading').classList.add('active');
+            document.getElementById('videoGrid').innerHTML = '';
+            document.getElementById('statusInfo').textContent = '正在解析...';
+
+            try {
+                // 获取 M3U8 内容
+                const response = await fetch(url);
+                if (!response.ok) throw new Error('网络请求失败');
+                const m3u8Content = await response.text();
+
+                // 解析 M3U8
+                segments = parseM3U8Content(m3u8Content, url);
+                
+                if (segments.length === 0) {
+                    throw new Error('未找到有效的 TS 视频片段');
+                }
+
+                // 显示视频片段
+                renderVideoCards();
+                
+                // 启用按钮
+                document.getElementById('selectAllBtn').disabled = false;
+                document.getElementById('selectAllCheckbox').disabled = false;
+                document.getElementById('downloadBtn').disabled = false;
+                document.getElementById('statusInfo').textContent = `共 ${segments.length} 个片段`;
+
+                showToast(`成功解析 ${segments.length} 个视频片段`);
+            } catch (error) {
+                console.error('解析错误:', error);
+                showError(`解析失败: ${error.message}`);
+                document.getElementById('statusInfo').textContent = '解析失败';
+            } finally {
+                document.getElementById('loading').classList.remove('active');
+            }
+        }
+
+        // 解析 M3U8 内容
+        function parseM3U8Content(content, originalUrl) {
+            const lines = content.split('\n');
+            const segments = [];
+            let basePath = originalUrl.substring(0, originalUrl.lastIndexOf('/') + 1);
+
+            // 尝试获取基础路径（从 #EXTINF 行之前的路径）
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i].trim();
+                
+                if (line.startsWith('#EXTINF:')) {
+                    // 找到片段信息
+                    let tsUrl = '';
+                    
+                    // 查找下一个非注释行（通常是 URL）
+                    for (let j = i + 1; j < lines.length; j++) {
+                        const nextLine = lines[j].trim();
+                        if (nextLine && !nextLine.startsWith('#')) {
+                            tsUrl = nextLine;
+                            break;
+                        }
+                    }
+                    
+                    if (tsUrl) {
+                        // 处理 URL
+                        let fullUrl;
+                        if (tsUrl.startsWith('http')) {
+                            fullUrl = tsUrl;
+                        } else if (tsUrl.startsWith('/')) {
+                            // 绝对路径
+                            const urlObj = new URL(originalUrl);
+                            fullUrl = urlObj.origin + tsUrl;
+                        } else {
+                            // 相对路径
+                            fullUrl = basePath + tsUrl;
+                        }
+
+                        // 提取时长
+                        const durationMatch = line.match(/#EXTINF:([\d.]+)/);
+                        const duration = durationMatch ? parseFloat(durationMatch[1]) : 0;
+
+                        segments.push({
+                            url: fullUrl,
+                            name: tsUrl.split('/').pop() || `segment_${segments.length}`,
+                            duration: duration,
+                            selected: false
+                        });
+                    }
+                }
+            }
+
+            return segments;
+        }
+
+        // 渲染视频卡片
+        function renderVideoCards() {
+            const grid = document.getElementById('videoGrid');
+            grid.innerHTML = '';
+            blocks = [];
+
+            // 计算需要的区块数量（每50个视频一个区块）
+            const numBlocks = Math.ceil(segments.length / cardsPerBlock);
+
+            for (let blockIndex = 0; blockIndex < numBlocks; blockIndex++) {
+                const startIndex = blockIndex * cardsPerBlock;
+                const endIndex = Math.min(startIndex + cardsPerBlock, segments.length);
+                const blockSegments = segments.slice(startIndex, endIndex);
+
+                // 创建区块容器
+                const block = document.createElement('div');
+                block.className = 'video-block';
+
+                // 创建分界线（顶部）
+                const separator = document.createElement('div');
+                separator.className = 'video-separator';
+                separator.innerHTML = `
+                    <label id="sep_label_${blockIndex}">
+                        <input type="checkbox" id="sep_check_${blockIndex}" onchange="toggleBlock(${blockIndex})" />
+                        <span>▶ 加载播放</span>
+                    </label>
+                    <span class="separator-title">第 ${startIndex + 1} - ${endIndex} 个 (3排)</span>
+                `;
+
+                // 创建视频网格
+                const blockGrid = document.createElement('div');
+                blockGrid.className = 'block-grid';
+
+                blockSegments.forEach((seg, i) => {
+                    const globalIndex = startIndex + i;
+                    const card = document.createElement('div');
+                    card.className = 'video-card' + (seg.selected ? ' selected' : '');
+                    card.innerHTML = `
+                        <label class="checkbox-wrapper" onclick="event.stopPropagation()">
+                            <input type="checkbox"
+                                ${seg.selected ? 'checked' : ''}
+                                onchange="toggleSegment(${globalIndex})"
+                                title="选择此片段"
+                            />
+                        </label>
+                        <div class="video-thumbnail" data-index="${globalIndex}" data-block="${blockIndex}" onclick="previewVideo(${globalIndex})" style="cursor:pointer;" title="点击预览">
+                            <video 
+                                id="video_${globalIndex}"
+                                muted 
+                                preload="none"
+                                playsinline
+                                loop
+                            ></video>
+                            <div class="seq-number">${globalIndex + 1}</div>
+                            <div class="duration-badge">${seg.duration.toFixed(1)}s</div>
+                            <div class="preview-hint">▶ 预览</div>
+                        </div>
+                        <div class="video-info">
+                            <div class="video-name" title="${seg.name}">${seg.name}</div>
+                            <div class="video-meta">
+                                <span>#${globalIndex + 1}</span>
+                            </div>
+                        </div>
+                    `;
+                    blockGrid.appendChild(card);
+                });
+
+                block.appendChild(separator);
+                block.appendChild(blockGrid);
+                grid.appendChild(block);
+
+                // 记录区块信息
+                blocks.push({
+                    index: blockIndex,
+                    active: false,
+                    startIndex: startIndex,
+                    endIndex: endIndex,
+                    element: block
+                });
+            }
+
+            // 启动智能可见性观察器
+            setupVisibilityObserver();
+        }
+
+        // 切换区块播放状态
+        function toggleBlock(blockIndex) {
+            const block = blocks[blockIndex];
+            if (!block) return;
+
+            block.active = !block.active;
+            
+            // 更新分界线样式
+            const label = document.getElementById(`sep_label_${blockIndex}`);
+            if (label) {
+                label.classList.toggle('active', block.active);
+            }
+
+            if (block.active) {
+                // 勾选后，播放该区块中可见的视频
+                playVisibleInBlock(blockIndex);
+            } else {
+                // 取消勾选后，停止该区块所有视频
+                stopBlockVideos(blockIndex);
+            }
+
+            updateStatus();
+        }
+
+        // 播放区块中可见的视频
+        function playVisibleInBlock(blockIndex) {
+            const block = blocks[blockIndex];
+            if (!block) return;
+
+            for (let i = block.startIndex; i < block.endIndex; i++) {
+                if (i < segments.length) {
+                    playVideo(i);
+                }
+            }
+        }
+
+        // 停止区块所有视频
+        function stopBlockVideos(blockIndex) {
+            const block = blocks[blockIndex];
+            if (!block) return;
+
+            for (let i = block.startIndex; i < block.endIndex; i++) {
+                if (i < segments.length) {
+                    stopVideo(i);
+                }
+            }
+        }
+
+        // 视频播放器实例管理
+        const videoPlayers = new Map();
+        const visibleThreshold = 0.3; // 30% 可见时播放
+
+        // 播放单个视频
+        function playVideo(index) {
+            if (videoPlayers.has(index)) return; // 已经在播放
+
+            // 检查该视频所属的区块是否已激活
+            const thumb = document.querySelector(`.video-thumbnail[data-index="${index}"]`);
+            if (!thumb) return;
+
+            const blockIndex = parseInt(thumb.dataset.block);
+            const block = blocks[blockIndex];
+            if (!block || !block.active) return; // 区块未勾选，不播放
+
+            const video = thumb.querySelector('video');
+            const seg = segments[index];
+            if (!seg) return;
+
+            const url = seg.url;
+            let hls = null;
+
+            // 标记为正在播放
+            thumb.classList.add('video-playing');
+
+            function startPlay() {
+                video.play().catch(() => {});
+                updateStatus();
+            }
+
+            // 如果是 TS 文件，使用 HLS.js
+            if ((url.endsWith('.ts') || url.includes('.ts')) && Hls.isSupported()) {
+                hls = new Hls({
+                    enableWorker: true,
+                    lowLatencyMode: false,
+                    maxBufferLength: 1,
+                    maxMaxBufferLength: 2
+                });
+
+                const m3u8Content = `#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:${Math.ceil(seg.duration || 10)}
+#EXT-X-MEDIA-SEQUENCE:0
+#EXTINF:${seg.duration || 5},
+${url}
+#EXT-X-ENDLIST`;
+
+                const blob = new Blob([m3u8Content], { type: 'application/vnd.apple.mpegurl' });
+                const m3u8Url = URL.createObjectURL(blob);
+
+                hls.loadSource(m3u8Url);
+                hls.attachMedia(video);
+
+                hls.on(Hls.Events.MANIFEST_PARSED, startPlay);
+
+                hls.on(Hls.Events.ERROR, (event, data) => {
+                    if (data.fatal) {
+                        video.src = url;
+                        startPlay();
+                    }
+                });
+
+                videoPlayers.set(index, { video, hls });
+            } else {
+                video.src = url;
+                startPlay();
+                videoPlayers.set(index, { video, hls: null });
+            }
+        }
+
+        // 停止单个视频
+        function stopVideo(index) {
+            const player = videoPlayers.get(index);
+            if (!player) return;
+
+            player.video.pause();
+            player.video.removeAttribute('src');
+            player.video.load();
+
+            if (player.hls) {
+                player.hls.destroy();
+            }
+
+            videoPlayers.delete(index);
+
+            const thumb = document.querySelector(`.video-thumbnail[data-index="${index}"]`);
+            if (thumb) {
+                thumb.classList.remove('video-playing');
+            }
+
+            updateStatus();
+        }
+
+        // 智能播放控制 - 只播放可见区域视频（且区块已勾选）
+        function setupVisibilityObserver() {
+            // 销毁旧的观察器
+            if (visibilityObserver) {
+                visibilityObserver.disconnect();
+            }
+
+            visibilityObserver = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    const index = parseInt(entry.target.dataset.index);
+                    const blockIndex = parseInt(entry.target.dataset.block);
+                    const block = blocks[blockIndex];
+
+                    // 只有区块已勾选时才处理
+                    if (block && block.active) {
+                        if (entry.isIntersecting && entry.intersectionRatio >= visibleThreshold) {
+                            // 可见，开始播放
+                            playVideo(index);
+                        } else {
+                            // 不可见，停止播放
+                            stopVideo(index);
+                        }
+                    }
+                });
+            }, {
+                threshold: [0, visibleThreshold, 1],
+                rootMargin: '50px'
+            });
+
+            // 观察所有缩略图
+            setTimeout(() => {
+                document.querySelectorAll('.video-thumbnail').forEach(thumb => {
+                    visibilityObserver.observe(thumb);
+                });
+            }, 300);
+        }
+
+        // 切换片段选择状态
+        function toggleSegment(index) {
+            segments[index].selected = !segments[index].selected;
+            updateCardStyle(index);
+            updateStatus();
+        }
+
+        // 更新卡片样式
+        function updateCardStyle(index) {
+            const cards = document.querySelectorAll('.video-card');
+            if (cards[index]) {
+                cards[index].classList.toggle('selected', segments[index].selected);
+            }
+        }
+
+        // 全选/取消全选
+        function toggleSelectAll() {
+            isAllSelected = !isAllSelected;
+            segments.forEach((seg, index) => {
+                seg.selected = isAllSelected;
+            });
+            
+            document.querySelectorAll('.video-card input[type="checkbox"]').forEach(cb => {
+                cb.checked = isAllSelected;
+            });
+            document.querySelectorAll('.video-card').forEach(card => {
+                card.classList.toggle('selected', isAllSelected);
+            });
+            document.getElementById('selectAllCheckbox').checked = isAllSelected;
+            
+            updateStatus();
+        }
+
+        // 更新状态信息
+        function updateStatus() {
+            const selectedCount = segments.filter(s => s.selected).length;
+            const playingCount = videoPlayers.size;
+            const activeBlocks = blocks.filter(b => b.active).length;
+            document.getElementById('statusInfo').textContent =
+                `已选择: ${selectedCount} | 区块: ${activeBlocks}/${blocks.length} | 播放: ${playingCount}`;
+        }
+
+        // 预览视频
+        function previewVideo(index) {
+            const seg = segments[index];
+            const video = document.getElementById('previewVideo');
+            const url = seg.url;
+
+            // 更新弹窗标题
+            document.querySelector('#videoModal .modal-header h3').textContent =
+                `预览 #${index + 1} — ${seg.name}`;
+
+            // 销毁旧的 HLS 实例
+            if (hlsInstance) {
+                hlsInstance.destroy();
+                hlsInstance = null;
+            }
+
+            // 清除视频源
+            video.src = '';
+            video.removeAttribute('src');
+            video.load();
+
+            // 检测是否为 TS 文件
+            if (url.endsWith('.ts') || url.includes('.ts')) {
+                // 尝试使用 HLS.js
+                if (Hls.isSupported()) {
+                    hlsInstance = new Hls({
+                        enableWorker: true,
+                        lowLatencyMode: true
+                    });
+                    // 由于是单个 TS 文件，需要创建简单的 m3u8
+                    const m3u8Content = `#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:${Math.ceil(seg.duration)}
+#EXT-X-MEDIA-SEQUENCE:0
+#EXTINF:${seg.duration},
+${url}
+#EXT-X-ENDLIST`;
+
+                    const blob = new Blob([m3u8Content], { type: 'application/vnd.apple.mpegurl' });
+                    const m3u8Url = URL.createObjectURL(blob);
+                    hlsInstance.loadSource(m3u8Url);
+                    hlsInstance.attachMedia(video);
+
+                    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+                        video.play().catch(() => {});
+                    });
+
+                    hlsInstance.on(Hls.Events.ERROR, (event, data) => {
+                        if (data.fatal) {
+                            console.error('HLS Error:', data);
+                            // 回退：直接尝试播放 TS
+                            video.src = url;
+                            video.play().catch(() => {});
+                        }
+                    });
+                } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                    // Safari 原生支持
+                    const m3u8Content = `#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:${Math.ceil(seg.duration)}
+#EXT-X-MEDIA-SEQUENCE:0
+#EXTINF:${seg.duration},
+${url}
+#EXT-X-ENDLIST`;
+
+                    const blob = new Blob([m3u8Content], { type: 'application/vnd.apple.mpegurl' });
+                    video.src = URL.createObjectURL(blob);
+                    video.play().catch(() => {});
+                } else {
+                    // 直接播放 TS
+                    video.src = url;
+                    video.play().catch(() => {});
+                }
+            } else {
+                video.src = url;
+                video.play().catch(() => {});
+            }
+
+            document.getElementById('videoModal').classList.add('active');
+        }
+
+        // 关闭弹窗
+        function closeModal() {
+            const video = document.getElementById('previewVideo');
+            video.pause();
+            video.src = '';
+            video.removeAttribute('src');
+            video.load();
+
+            if (hlsInstance) {
+                hlsInstance.destroy();
+                hlsInstance = null;
+            }
+
+            document.getElementById('videoModal').classList.remove('active');
+        }
+
+        // 点击弹窗背景关闭
+        document.getElementById('videoModal').addEventListener('click', (e) => {
+            if (e.target.id === 'videoModal') {
+                closeModal();
+            }
+        });
+
+        // 下载选中的片段
+        async function downloadSelected() {
+            const selectedSegments = segments.filter(s => s.selected);
+            
+            if (selectedSegments.length === 0) {
+                showToast('请先选择要下载的片段', true);
+                return;
+            }
+
+            const progressOverlay = document.getElementById('progressOverlay');
+            const progressBar = document.getElementById('progressBar');
+            const progressText = document.getElementById('progressText');
+            const progressDetail = document.getElementById('progressDetail');
+
+            progressOverlay.classList.add('active');
+            progressBar.style.width = '0%';
+            progressText.textContent = '正在下载...';
+            progressDetail.textContent = `0/${selectedSegments.length}`;
+
+            let successCount = 0;
+            let failCount = 0;
+
+            for (let i = 0; i < selectedSegments.length; i++) {
+                const seg = selectedSegments[i];
+                const originalIndex = segments.indexOf(seg);
+                
+                progressText.textContent = `正在下载片段 ${i + 1}/${selectedSegments.length}`;
+                progressDetail.textContent = seg.name;
+                progressBar.style.width = `${(i / selectedSegments.length) * 100}%`;
+
+                try {
+                    const response = await fetch(seg.url);
+                    if (!response.ok) {
+                        throw new Error('下载失败');
+                    }
+                    
+                    const blob = await response.blob();
+                    const url = URL.createObjectURL(blob);
+                    
+                    // 生成序号文件名：001.ts, 002.ts, ...
+                    const paddedIndex = String(i + 1).padStart(3, '0');
+                    // 提取正确的文件扩展名（忽略 URL 参数）
+                    const nameParts = seg.name.split('.');
+                    let ext = nameParts.length > 1 ? nameParts[nameParts.length - 1] : 'ts';
+                    // 只保留扩展名部分，忽略 URL 参数（如 _sign=xxx）
+                    ext = ext.split(/[?_]/)[0] || 'ts';
+                    const filename = `${paddedIndex}.${ext}`;
+                    
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = filename;
+                    a.style.display = 'none';
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    
+                    successCount++;
+                    
+                    // 添加小延迟避免浏览器限制
+                    await new Promise(r => setTimeout(r, 200));
+                    
+                } catch (err) {
+                    console.warn(`片段 ${i + 1} 下载失败:`, err);
+                    failCount++;
+                }
+            }
+
+            progressBar.style.width = '100%';
+            progressText.textContent = failCount > 0 ? '⚠️ 下载完成' : '✅ 下载完成！';
+            progressDetail.textContent = `成功: ${successCount}, 失败: ${failCount}`;
+
+            setTimeout(() => {
+                progressOverlay.classList.remove('active');
+                if (successCount > 0) {
+                    const doMerge = confirm(`✅ 已下载 ${successCount} 个 TS 片段，是否跳转到在线合并工具将它们合并为 MP4？`);
+                    if (doMerge) {
+                        window.open('https://ezwebtools.net/ts-merge', '_blank');
+                    }
+                }
+                if (failCount > 0) {
+                    showToast(`下载完成: 成功 ${successCount} 个, 失败 ${failCount} 个`, true);
+                }
+            }, 1500);
+        }
+
+        // 键盘快捷键
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeModal();
+            }
+        });
+    </script>
+</body>
+</html>
