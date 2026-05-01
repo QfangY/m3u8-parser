@@ -1212,10 +1212,10 @@ ${url}
             }
         });
 
-        // 下载选中的片段
+        // 下载选中的片段（合并为单个 TS）
         async function downloadSelected() {
             const selectedSegments = segments.filter(s => s.selected);
-            
+
             if (selectedSegments.length === 0) {
                 showToast('请先选择要下载的片段', true);
                 return;
@@ -1228,74 +1228,110 @@ ${url}
 
             progressOverlay.classList.add('active');
             progressBar.style.width = '0%';
-            progressText.textContent = '正在下载...';
-            progressDetail.textContent = `0/${selectedSegments.length}`;
+            progressText.textContent = `准备下载 ${selectedSegments.length} 个片段...`;
+            progressDetail.textContent = '';
+            await tick();
 
+            const total = selectedSegments.length;
             let successCount = 0;
             let failCount = 0;
+            // 按顺序存放，位置固定
+            const buffers = new Array(total).fill(null);
 
-            for (let i = 0; i < selectedSegments.length; i++) {
-                const seg = selectedSegments[i];
-                const originalIndex = segments.indexOf(seg);
-                
-                progressText.textContent = `正在下载片段 ${i + 1}/${selectedSegments.length}`;
-                progressDetail.textContent = seg.name;
-                progressBar.style.width = `${(i / selectedSegments.length) * 100}%`;
+            // 并发控制：最多同时下载 5 个
+            const CONCURRENCY = 5;
+            let nextIndex = 0;
 
-                try {
-                    const response = await fetch(seg.url);
-                    if (!response.ok) {
-                        throw new Error('下载失败');
+            async function worker() {
+                while (nextIndex < total) {
+                    const i = nextIndex++;
+                    const seg = selectedSegments[i];
+                    try {
+                        const response = await fetch(seg.url);
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        buffers[i] = await response.arrayBuffer();
+                        successCount++;
+                    } catch (err) {
+                        console.warn(`片段 ${i + 1} 失败:`, err);
+                        buffers[i] = new ArrayBuffer(0);
+                        failCount++;
                     }
-                    
-                    const blob = await response.blob();
-                    const url = URL.createObjectURL(blob);
-                    
-                    // 生成序号文件名：001.ts, 002.ts, ...
-                    const paddedIndex = String(i + 1).padStart(3, '0');
-                    // 提取正确的文件扩展名（忽略 URL 参数）
-                    const nameParts = seg.name.split('.');
-                    let ext = nameParts.length > 1 ? nameParts[nameParts.length - 1] : 'ts';
-                    // 只保留扩展名部分，忽略 URL 参数（如 _sign=xxx）
-                    ext = ext.split(/[?_]/)[0] || 'ts';
-                    const filename = `${paddedIndex}.${ext}`;
-                    
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = filename;
-                    a.style.display = 'none';
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    URL.revokeObjectURL(url);
-                    
-                    successCount++;
-                    
-                    // 添加小延迟避免浏览器限制
-                    await new Promise(r => setTimeout(r, 200));
-                    
-                } catch (err) {
-                    console.warn(`片段 ${i + 1} 下载失败:`, err);
-                    failCount++;
+                    // 更新进度 UI
+                    const done = successCount + failCount;
+                    progressBar.style.width = `${(done / total) * 88}%`;
+                    progressText.textContent = `正在下载... ${done} / ${total}`;
+                    progressDetail.textContent = failCount > 0
+                        ? `✅ ${successCount}  ❌ ${failCount}`
+                        : `✅ ${successCount}`;
+                    await tick();
                 }
             }
 
+            // 启动并发 workers
+            const workers = [];
+            for (let w = 0; w < Math.min(CONCURRENCY, total); w++) {
+                workers.push(worker());
+            }
+            await Promise.all(workers);
+
+            if (successCount === 0) {
+                progressBar.style.width = '100%';
+                progressText.textContent = '❌ 所有片段下载失败';
+                progressDetail.textContent = '可能是跨域（CORS）限制，请检查链接';
+                await tick();
+                setTimeout(() => {
+                    progressOverlay.classList.remove('active');
+                    showToast('下载失败：所有片段请求被拒绝（CORS 或链接失效）', true);
+                }, 2000);
+                return;
+            }
+
+            // 合并阶段
+            progressBar.style.width = '90%';
+            progressText.textContent = '⚙️ 正在合并片段...';
+            progressDetail.textContent = `合并 ${successCount} 个片段，请稍候`;
+            await tick();
+
+            // 用 Blob 构造器直接合并，避免大内存复制
+            const validBuffers = buffers.filter(b => b && b.byteLength > 0);
+            const mergedBlob = new Blob(validBuffers, { type: 'video/mp2t' });
+            const totalMB = (mergedBlob.size / 1024 / 1024).toFixed(1);
+
+            progressBar.style.width = '95%';
+            progressText.textContent = '💾 正在触发下载...';
+            progressDetail.textContent = `文件大小: ${totalMB} MB`;
+            await tick();
+
+            const mergedUrl = URL.createObjectURL(mergedBlob);
+            const a = document.createElement('a');
+            a.href = mergedUrl;
+            a.download = 'merged.ts';
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(mergedUrl), 10000);
+
             progressBar.style.width = '100%';
-            progressText.textContent = failCount > 0 ? '⚠️ 下载完成' : '✅ 下载完成！';
-            progressDetail.textContent = `成功: ${successCount}, 失败: ${failCount}`;
+            progressText.textContent = failCount > 0 ? '⚠️ 合并完成（部分片段失败）' : '✅ 合并完成！';
+            progressDetail.textContent = `${totalMB} MB | 成功 ${successCount} 个 | 失败 ${failCount} 个`;
+            await tick();
 
             setTimeout(() => {
                 progressOverlay.classList.remove('active');
-                if (successCount > 0) {
-                    const doMerge = confirm(`✅ 已下载 ${successCount} 个 TS 片段，是否跳转到在线合并工具将它们合并为 MP4？`);
-                    if (doMerge) {
-                        window.open('https://ezwebtools.net/ts-merge', '_blank');
-                    }
+                const doConvert = confirm(`✅ merged.ts 已下载（${totalMB} MB，共 ${successCount} 个片段）\n\n是否跳转到在线工具将 TS 转换为 MP4？`);
+                if (doConvert) {
+                    window.open('https://ezwebtools.net/ts-merge', '_blank');
                 }
                 if (failCount > 0) {
-                    showToast(`下载完成: 成功 ${successCount} 个, 失败 ${failCount} 个`, true);
+                    showToast(`${failCount} 个片段下载失败，其余已合并`, true);
                 }
             }, 1500);
+        }
+
+        // 确保 UI 渲染刷新
+        function tick() {
+            return new Promise(r => setTimeout(r, 0));
         }
 
         // 键盘快捷键
